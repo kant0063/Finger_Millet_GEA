@@ -2,7 +2,7 @@
 
 This is a re-analysis of the finger millet genome–environment association workflow, keeping **one accession per putative country-centroid coordinate**.
 
-In the full panel, 157 of 404 georeferenced accessions sit on three points that match geocoded country names rather than collection sites:
+In the full panel, 157 of 403 georeferenced accessions sit on three points that match geocoded country names rather than collection sites:
 
 | Point | Coordinates | Accessions |
 |---|---|---|
@@ -20,27 +20,33 @@ Environmental values extracted at these points do not describe where the accessi
 | 00.5 | `00.5_LD_decay.R` | LD decay with the four LDcorSV measures (r², r²<sub>S</sub>, r²<sub>V</sub>, r²<sub>VS</sub>) and the Hill & Weir fit; distance at r² = 0.2 by chromosome, sub-genome and genome | filtered VCF | `reference_data/LD_decay_summary.csv` (read by 06) and `00.5_LD_decay/` (summary, binned means, PDF/PNG figures) |
 | 01 | `01_core_collection.R` | Core collection of 100 accessions (Core Hunter, entry-to-nearest-entry, Modified Rogers' distance) | filtered VCF | `01_core_collection/millet_core_n100.csv` |
 | 02 | `02_PCA_analysis.Rmd` | PCA on LD-pruned SNPs (SNPRelate) | filtered VCF, `metadata_for_PCA.csv` | `02_PCA/` scores, variance explained, PDF/PNG figures |
+| 02.5 | `02.5_environment_correlation.R` | Correlation among all environmental variables: Pearson/Spearman matrices, pairs with \|r\| ≥ 0.8, groups of redundant variables, VIF pruning, effective number of independent variables (Nyholt; Li & Ji), environmental PCA coloured by genetic cluster | environment, coordinates | `02.5_environment_correlation/` |
 | 03 | `03_TESS3_ancestry.R` | TESS3 K = 1–8 with cross-validation, Q matrix (K = 4), kriged maps, outlier loci | `test_for_numeric.csv`, `millet_passport_test.csv` | `03_TESS3/tables`, `03_TESS3/figures` |
 | 03.5 | `03.5_diversity_rTASSEL.R` | Sliding-window nucleotide diversity (π per bp), Watterson's θ and Tajima's D with rTASSEL (TASSEL `seqDiversity`), one chromosome at a time (windows of 20 SNPs, step 10; unplaced scaffolds skipped) | filtered VCF | `03.5_diversity/` (window table `finger_millet_diversity.txt`, chromosome and sub-genome summaries, PDF/PNG figures of π and Tajima's D) |
-| 04 | `04_environmental_GWAS.R` | Environmental GWAS, six mixed models (significance from the model with λ closest to 1), PVE per marker, significant markers clumped into independent loci, joint variance of lead markers (adjusted and cross-validated R²) | filtered VCF, environment, passport | `04_environmental_GWAS/output/significant_markers.csv` (with `locus`, `lead_marker`), `variance_explained.csv`, figures, HTML report |
+| 04 | `04_environmental_GWAS.R` | Environmental GWAS, six mixed models (significance from the model with λ closest to 1), PVE per marker, significant markers clumped into independent loci, joint variance of lead markers (adjusted and cross-validated R²); **filtering sensitivity**: EGWAS repeated on a relaxed marker set (≤ 20% missing, mean or Beagle imputation) and compared (Procrustes r of structure, associations recovered, P-value agreement) | filtered VCF, environment, passport | `04_environmental_GWAS/output/significant_markers.csv` (with `locus`, `lead_marker`), `variance_explained.csv`, `filter_sensitivity/`, figures, HTML report |
+| 04.5 | `04.5_BSLMM_power.R` | Genetic architecture and power: BSLMM (GEMMA; BGLR BayesC fallback) for key variables (PVE, PGE, number of larger-effect SNPs); power simulation on the observed genotypes and kinship with the EGWAS model (K + 3 PCs, FDR 0.20), with a null calibration | step-04 `egwas_results.RData` | `04.5_BSLMM_power/` (BSLMM summary, power by PVE and MAF, detectable effect size, null calibration, figures) |
 | 05 | `05_pRDA_FST_LFMM2.R` | Partial RDA and variance partitioning, Weir & Cockerham F<sub>ST</sub> outliers, LFMM2 (full set, Africa, Asia) | filtered VCF, passport, environment, step-04 hits | `05_pRDA_FST_LFMM2/tables`, `figures` |
-| 06 | `06_candidate_genes_GO.R` | Candidate genes in sub-genome LD windows around eGWAS hits; GO enrichment | filtered VCF, step-04 hits, `reference_data/` | `06_candidate_genes_GO/` |
+| 05.5 | `05.5_WZA_IBD_IBE.R` | Weighted-Z analysis (WZA) of EGWAS and LFMM2 P-values in windows of the sub-genome LD distance; isolation by distance vs isolation by environment (MMRR, Mantel and partial Mantel) for the full panel, Africa, Asia and each cluster with ≥ 30 accessions | step-04 `egwas_results.RData`, step-05 LFMM2 results and VIF table, filtered VCF, coordinates | `05.5_WZA_IBD_IBE/` (window tables, significant windows, IBD/IBE tables, figures) |
+| 06 | `06_candidate_genes_GO.R` | Candidate genes in sub-genome LD windows around eGWAS hits; GO enrichment (Fisher) with a **permutation test** of significant terms against random SNP sets matched for sub-genome and genes per window | filtered VCF, step-04 hits, `reference_data/` | `06_candidate_genes_GO/` |
 | 07 | `07_genomic_prediction.R` | Environmental genomic prediction (whole genome, A/B sub-genomes; 8 models), core training sets, within-population GEAVs, candidate parents for every variable (ranked by GEAV, or by observed environment of origin where not predictable) | filtered VCF, coordinates, environment, step-01 core | `07_genomic_prediction/tables`, `figures` |
-| 08 | `08_genomic_offset.R` | Genomic offset (genetic gap), SSP5-8.5, 2081–2100, mean of six CMIP6 models, ExDet masking | filtered VCF, passport, WorldClim/CMIP6 | `08_genomic_offset/` maps, GeoTIFFs, per-accession offsets |
+| 08 | `08_genomic_offset.R` | Genomic offset (genetic gap; LFMM2 with K = 4, matching the four genetic clusters), SSP5-8.5, 2081–2100, mean of the CMIP6 models that download, ExDet masking | filtered VCF, passport, WorldClim/CMIP6 | `08_genomic_offset/` maps, GeoTIFFs, per-accession offsets |
 | 09 | `09_koppen_geiger.R` | Köppen–Geiger class change at collection sites, 1991–2020 → 2041–2070 | passport, Köppen–Geiger rasters | `09_koppen_geiger/` tables and maps |
 
 Run `00` first, then `03` (TESS3), then `00.5`: with the TESS3 ancestry matrix available, `00.5` uses it for its structure correction instead of running sNMF. Scripts `01`, `02`, `04`, `08` and `09` can then run in any order. Run `05` and `06` after `04`, `06` also after `00.5`, and `07` after `01`.
 
 ```bash
 Rscript 00_filter_centroid_accessions.R
+Rscript 02.5_environment_correlation.R    # correlation among environmental variables (any time after 00)
 Rscript 03.5_diversity_rTASSEL.R          # nucleotide diversity and Tajima's D (rTASSEL)
 Rscript 03_TESS3_ancestry.R               # optional here: lets 00.5 reuse its ancestry matrix
 Rscript 00.5_LD_decay.R                   # progress log: results/00.5_LD_decay/LD_decay_progress.log
                                           # (03.5 can run any time after 00)
 Rscript 01_core_collection.R
 Rscript -e 'rmarkdown::render("02_PCA_analysis.Rmd")'
-Rscript 04_environmental_GWAS.R
+Rscript 04_environmental_GWAS.R            # includes the filtering sensitivity analysis (run_filter_sensitivity)
+Rscript 04.5_BSLMM_power.R                # BSLMM and power simulation (slow: ~30-60 min with 30 replicates)
 Rscript 05_pRDA_FST_LFMM2.R
+Rscript 05.5_WZA_IBD_IBE.R                # WZA and isolation by distance vs environment
 Rscript 06_candidate_genes_GO.R            # optional args: <reference_data folder> <output folder>
 Rscript 07_genomic_prediction.R
 Rscript 08_genomic_offset.R
@@ -119,6 +125,7 @@ install.packages(c("data.table", "dplyr", "tidyr", "purrr", "tibble", "readr", "
 install.packages("BiocManager")
 BiocManager::install(c("LEA", "SNPRelate", "qvalue"))
 remotes::install_github("maize-genetics/rTASSEL")   # step 03.5
+install.packages("BGLR")                             # steps 04.5 (fallback) and 07
 remotes::install_github("bcm-uga/TESS3_encho_sen")   # tess3r
 ```
 
@@ -142,3 +149,7 @@ Other requirements:
   - script 05: Africa/Asia subsets defined by genetic cluster (`subset_col = "Population"`) and the eGWAS hits read from step 04;
   - script 07: training core taken from step 01.
 
+- **BSLMM (step 04.5)** uses GEMMA when the `gemma` binary is on the PATH (e.g. `conda install -c bioconda gemma`; GEMMA is not available as an R package); otherwise BGLR BayesC is used, which estimates PVE and the number of non-zero effects but not PGE. Report which engine was used (column `engine`).
+- **Power simulation (step 04.5)** adds one locus of known PVE to a polygenic background on the observed genotypes and kinship and tests it with the EGWAS model; a locus counts as detected if a significant marker lies within its LD window. Significant markers further away on the same chromosome are reported separately as `linked` hits (long-range LD), and those on other chromosomes as false positives; `power_null_calibration.csv` checks the false-positive rate without a locus.
+- **WZA (step 05.5)** combines SNP P-values by window (Booker et al. 2023), weighting each SNP by p(1 − p); window scores are standardised for the number of SNPs per window. It uses the same EGWAS model as script 04 (`egwas_model = "selected"`).
+- **GO permutation test (step 06)**: the Fisher test treats genes as independent, but tandem gene families in 100–190 kb windows violate this. Terms are therefore re-tested against `go_perm_n` random sets of genotyped SNPs matched to the observed markers by sub-genome and genes per window; report `q_perm` / `robust_perm` alongside the Fisher results.
