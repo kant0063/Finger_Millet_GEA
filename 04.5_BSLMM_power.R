@@ -23,7 +23,7 @@ CFG <- list(
   # ---- (A) BSLMM ----
   bslmm_vars  = c("bio_13", "bio_18", "bio_16", "bio_14", "bio_12", "bio_05", "PHIHOX_M_sl1_1km_ll", "CECSOL_M_sl1_1km_ll"),
   residualize_pcs = 3,             # regress each variable on this many genetic PCs first (matches the EGWAS K + 3 PCs); 0 = none
-  gemma       = "gemma",           # path to the GEMMA binary (conda install -c bioconda gemma); "" = skip GEMMA
+  gemma = "/opt/anaconda3/envs/gemma/bin/gemma",           # path to the GEMMA binary (conda install -c bioconda gemma); "" = skip GEMMA
   gemma_burn  = 100000, gemma_samp = 1000000,
   bglr_iter   = 12000,  bglr_burn  = 2000,     # fallback
   # ---- (B) power simulation ----
@@ -38,7 +38,7 @@ CFG <- list(
 )
 
 need <- function(p) { m <- p[!vapply(p, requireNamespace, logical(1), quietly = TRUE)]
-                      if (length(m)) install.packages(m, repos = "https://cloud.r-project.org") }
+if (length(m)) install.packages(m, repos = "https://cloud.r-project.org") }
 need(c("rrBLUP", "ggplot2", "dplyr", "BGLR"))
 suppressPackageStartupMessages({ library(ggplot2); library(dplyr) })
 dir.create(file.path(CFG$out_dir, "figures"), recursive = TRUE, showWarnings = FALSE)
@@ -66,7 +66,25 @@ prep_y <- function(v) {
   if (CFG$residualize_pcs > 0) y <- residuals(lm(y ~ PCs[, seq_len(CFG$residualize_pcs)]))
   as.numeric(scale(y))
 }
-q3 <- function(x) sprintf("%.3f (%.3f-%.3f)", median(x), quantile(x, 0.025), quantile(x, 0.975))
+q3 <- function(x) { x <- suppressWarnings(as.numeric(x)); x <- x[is.finite(x)]
+if (!length(x)) NA_character_ else sprintf("%.3f (%.3f-%.3f)", median(x), quantile(x, 0.025), quantile(x, 0.975)) }
+# GEMMA output files: tab-separated with a trailing tab on data rows (and spaces in some headers); read
+# them independently of that layout, so the columns are never shifted
+GEMMA_COLS <- list(hyp = c("h", "pve", "rho", "pge", "pi", "n_gamma"), param = c("chr", "rs", "ps", "n_miss", "alpha", "beta", "gamma"))
+read_gemma <- function(f) {
+  L <- readLines(f, warn = FALSE); L <- L[nzchar(trimws(L))]; if (length(L) < 1) return(NULL)
+  first <- strsplit(trimws(L[1]), "[[:space:]]+")[[1]]
+  type <- if (grepl("\\.hyp\\.txt$", f)) "hyp" else if (grepl("\\.param\\.txt$", f)) "param" else NA
+  # some GEMMA builds (e.g. macOS) write no header line: if the first line is numeric, use GEMMA's standard column names
+  headerless <- !is.na(type) && !any(first %in% GEMMA_COLS[[type]])
+  if (headerless) { hdr <- GEMMA_COLS[[type]]; body <- L } else { hdr <- first; body <- L[-1] }
+  if (!length(body)) return(NULL)
+  rows <- strsplit(trimws(body), "[[:space:]]+")
+  m <- do.call(rbind, lapply(rows, function(r) { length(r) <- length(hdr); r }))
+  d <- as.data.frame(m, stringsAsFactors = FALSE); names(d) <- hdr
+  for (cc in setdiff(hdr, "rs")) d[[cc]] <- suppressWarnings(as.numeric(d[[cc]]))
+  d
+}
 bslmm <- list(); vars <- intersect(CFG$bslmm_vars, names(env))
 if (gemma_ok) {
   gd <- file.path(CFG$out_dir, "gemma"); dir.create(gd, showWarnings = FALSE)
@@ -79,13 +97,20 @@ for (v in vars) {
     pf <- file.path(gd, paste0(v, ".pheno.txt")); write.table(y, pf, quote = FALSE, row.names = FALSE, col.names = FALSE)
     st <- system2(CFG$gemma, c("-g", gfile, "-p", pf, "-bslmm", "1", "-w", CFG$gemma_burn, "-s", CFG$gemma_samp,
                                "-seed", CFG$seed, "-outdir", gd, "-o", v), stdout = TRUE, stderr = TRUE)
-    hf <- file.path(gd, paste0(v, ".hyp.txt"))
-    if (!file.exists(hf)) { msg("    GEMMA failed:", paste(tail(st, 2), collapse = " ")); next }
-    h <- read.table(hf, header = TRUE)
-    pp <- read.table(file.path(gd, paste0(v, ".param.txt")), header = TRUE)
+    hf <- file.path(gd, paste0(v, ".hyp.txt")); pf2 <- file.path(gd, paste0(v, ".param.txt")); lf <- file.path(gd, paste0(v, ".log.txt"))
+    log_tail <- function() if (file.exists(lf)) paste(tail(readLines(lf, warn = FALSE), 4), collapse = " | ") else paste(tail(st, 4), collapse = " | ")
+    if (!file.exists(hf)) { msg("    GEMMA wrote no hyp file for", v, "- GEMMA output:", log_tail()); next }
+    h <- read_gemma(hf); pp <- if (file.exists(pf2)) read_gemma(pf2) else NULL
+    need_h <- c("pve", "pge", "n_gamma")
+    if (is.null(h) || !nrow(h) || !all(need_h %in% names(h))) {
+      msg("    GEMMA hyp file for", v, "is incomplete (columns:", paste(names(h), collapse = ", "), "; rows:", if (is.null(h)) 0 else nrow(h), ") - GEMMA log:", log_tail()); next }
+    has_pp <- !is.null(pp) && nrow(pp) > 0 && all(c("rs", "gamma") %in% names(pp)) && any(!is.na(pp$gamma))
+    if (!has_pp) msg("    note: GEMMA param file for", v, "missing or incomplete - SNP inclusion probabilities not reported")
     bslmm[[v]] <- data.frame(variable = v, engine = "GEMMA BSLMM", PVE = q3(h$pve), PGE = q3(h$pge), n_gamma = q3(h$n_gamma),
                              PVE_median = median(h$pve), PGE_median = median(h$pge), n_gamma_median = median(h$n_gamma),
-                             n_SNPs_PIP_above_0.1 = sum(pp$gamma > 0.1), top_SNP = pp$rs[which.max(pp$gamma)], top_PIP = max(pp$gamma))
+                             n_SNPs_PIP_above_0.1 = if (has_pp) sum(pp$gamma > 0.1, na.rm = TRUE) else NA,
+                             top_SNP = if (has_pp) as.character(pp$rs[which.max(pp$gamma)]) else NA,
+                             top_PIP = if (has_pp) max(pp$gamma, na.rm = TRUE) else NA)
   } else {
     X <- scale(G); X[is.na(X)] <- 0
     pre <- file.path(tempdir(), paste0("bglr_", v, "_"))
@@ -100,8 +125,9 @@ for (v in vars) {
                              top_PIP = max(fit$ETA[[1]]$d))
   }
 }
-bs <- bind_rows(bslmm); write.csv(bs, tab("BSLMM_summary.csv"), row.names = FALSE)
-print(bs[, c("variable", "engine", "PVE", "PGE", "n_gamma")])
+bs <- bind_rows(bslmm)
+if (!nrow(bs)) msg("No BSLMM results - see the messages above for each variable") else {
+  write.csv(bs, tab("BSLMM_summary.csv"), row.names = FALSE); print(bs[, c("variable", "engine", "PVE", "PGE", "n_gamma")]) }
 if (nrow(bs)) {
   p <- ggplot(bs, aes(reorder(variable, PVE_median), PVE_median)) + geom_col(fill = "steelblue") + coord_flip() +
     labs(x = NULL, y = "PVE (posterior median)", title = "Variance in environment of origin explained by all SNPs",
@@ -147,18 +173,18 @@ for (bn in names(CFG$maf_bins)) {
 }
 # null scenario: no locus, polygenic background only -> genomic inflation and false-positive rate
 nul <- t(replicate(CFG$n_rep, { u <- as.numeric(scale(drop(Lk %*% rnorm(n))))
-  p <- scan_p(sqrt(CFG$h2_background) * u + sqrt(1 - CFG$h2_background) * rnorm(n))
-  c(lambda = median(qchisq(p, 1, lower.tail = FALSE)) / qchisq(0.5, 1), n_sig = sum(qv(p) <= CFG$fdr), prop_p_below_0.001 = mean(p < 0.001)) }))
+p <- scan_p(sqrt(CFG$h2_background) * u + sqrt(1 - CFG$h2_background) * rnorm(n))
+c(lambda = median(qchisq(p, 1, lower.tail = FALSE)) / qchisq(0.5, 1), n_sig = sum(qv(p) <= CFG$fdr), prop_p_below_0.001 = mean(p < 0.001)) }))
 null_sum <- data.frame(measure = c("Median genomic inflation (lambda)", "Mean significant SNPs per null replicate", "Proportion of P < 0.001 (expected 0.001)",
                                    "Replicates with any significant SNP"),
                        value = round(c(median(nul[, "lambda"]), mean(nul[, "n_sig"]), mean(nul[, "prop_p_below_0.001"]), mean(nul[, "n_sig"] > 0)), 4))
 write.csv(null_sum, tab("power_null_calibration.csv"), row.names = FALSE); print(null_sum)
 sim <- bind_rows(sim); write.csv(sim, tab("power_simulation_replicates.csv"), row.names = FALSE)
 pw <- sim %>% group_by(maf_class, PVE) %>%
-  summarise(power = mean(detected), power_lo = binom.test(sum(detected), n())$conf.int[1], power_hi = binom.test(sum(detected), n())$conf.int[2],
-            mean_linked_hits = mean(n_linked), mean_false_positives = mean(n_false), empirical_FDR = sum(n_false) / max(1, sum(n_sig)), .groups = "drop")
+  dplyr::summarise(power = mean(detected), power_lo = binom.test(sum(detected), n())$conf.int[1], power_hi = binom.test(sum(detected), n())$conf.int[2],
+                   mean_linked_hits = mean(n_linked), mean_false_positives = mean(n_false), empirical_FDR = sum(n_false) / max(1, sum(n_sig)), .groups = "drop")
 write.csv(pw, tab("power_by_PVE_and_MAF.csv"), row.names = FALSE)
-thr <- pw %>% group_by(maf_class) %>% summarise(min_PVE_for_80pct_power = if (any(power >= 0.8)) min(PVE[power >= 0.8]) else NA, .groups = "drop")
+thr <- pw %>% group_by(maf_class) %>% dplyr::summarise(min_PVE_for_80pct_power = if (any(power >= 0.8)) min(PVE[power >= 0.8]) else NA, .groups = "drop")
 write.csv(thr, tab("detectable_effect_size.csv"), row.names = FALSE); print(as.data.frame(pw)); print(as.data.frame(thr))
 obs <- if (!is.null(e$sig_markers) && "PVE_percent" %in% names(e$sig_markers)) e$sig_markers$PVE_percent / 100 else numeric(0)
 p <- ggplot(pw, aes(PVE * 100, power, colour = maf_class)) + geom_hline(yintercept = 0.8, linetype = 2, colour = "grey50") +
